@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"/>
+  <title>栅栏令牌防护</title>
+  <link rel="stylesheet" href="/static/style.css"/>
+</head>
+<body>
+  <header><h1>分布式栅栏令牌防护</h1></header>
+  <main>
+    <section id="health"></section>
+    <section>
+      <h2>加锁</h2>
+      <input id="resource" placeholder="资源名"/>
+      <input id="holder" placeholder="持有者 ID"/>
+      <button id="acquire">获取锁</button>
+      <pre id="acquire-out"></pre>
+    </section>
+    <section>
+      <h2>续期</h2>
+      <button id="renew">续期当前锁</button>
+      <pre id="renew-out"></pre>
+    </section>
+    <section>
+      <h2>释放</h2>
+      <button id="release">释放锁</button>
+      <pre id="release-out"></pre>
+    </section>
+    <section>
+      <h2>锁列表</h2>
+      <button id="refresh">刷新</button>
+      <pre id="locks"></pre>
+    </section>
+  </main>
+  <script src="/static/app.js"></script>
+</body>
+</html>
