@@ -3,13 +3,15 @@ package fenceguard
 import (
 	"context"
 	"fmt"
-	"runtime"
 	"time"
 
 	"github.com/LYH2263/go-fenceguard/internal/validate"
 )
 
 // Acquire 获取资源锁并分配新栅栏令牌（提升纪元）。
+//
+// 空闲判定与置为持有必须在同一临界区内原子完成，否则两个并发请求会同时读到
+// isFree==true，随后各自 setHeld，造成双持有者与纪元重复提升。
 func (g *Guard) Acquire(ctx context.Context, resource, holderID string, ttl time.Duration) (*LockGrant, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -27,42 +29,28 @@ func (g *Guard) Acquire(ctx context.Context, resource, holderID string, ttl time
 		ttl = g.opts.MaxTTL
 	}
 	g.mu.Lock()
+	defer g.mu.Unlock()
 	if g.closed {
-		g.mu.Unlock()
 		return nil, ErrClosed
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 	ent, err := g.locks.getOrCreate(resource)
 	if err != nil {
-		g.mu.Unlock()
 		return nil, err
 	}
 	now := g.opts.Clock.Now()
-	free := ent.isFree(now)
-	g.mu.Unlock()
-	if !free {
-		g.mu.Lock()
+	if !ent.isFree(now) {
 		cur := ent.currentHolder()
 		if cur != nil && cur.ID == holderID && !cur.expired(now) {
-			g.mu.Unlock()
 			return nil, ErrHeld
 		}
 		if cur != nil && !cur.expired(now) {
-			g.mu.Unlock()
 			return nil, ErrHeld
 		}
+		// 已过期但状态尚未翻转：原地标记后再交给下方的获取流程。
 		ent.markStale()
-		g.mu.Unlock()
-	}
-	runtime.Gosched()
-	runtime.Gosched()
-	g.mu.Lock()
-	if err := ctx.Err(); err != nil {
-		g.mu.Unlock()
-		return nil, err
-	}
-	if g.closed {
-		g.mu.Unlock()
-		return nil, ErrClosed
 	}
 	tok := g.issueToken(resource)
 	expires := now.Add(ttl)
@@ -75,7 +63,6 @@ func (g *Guard) Acquire(ctx context.Context, resource, holderID string, ttl time
 	if g.disk != nil {
 		_ = g.disk.PutLock(lockToRecord(ent.info(tok.Epoch)))
 	}
-	g.mu.Unlock()
 	return &LockGrant{
 		Resource:  resource,
 		HolderID:  holderID,
